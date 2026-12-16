@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>肥豬珍珠盒</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <style>
     :root {
       --bg: #fff7f9;
@@ -210,6 +211,7 @@
       color: var(--muted);
       margin-top: 8px;
       text-align: center;
+      word-break: break-word;
     }
   </style>
 </head>
@@ -285,8 +287,12 @@
 
     const CLOUD_ENABLED = true;
     const SUPABASE_URL = "https://hlzmveceflapafdjaddk.supabase.co";
-    const SUPABASE_ANON_KEY = "sb_publishable_L5vgzbIFjfl05DD0JRYRJw_OW2N8wCq";
+    const SUPABASE_KEY = "sb_publishable_L5vgzbIFjfl05DD0JRYRJw_OW2N8wCq";
     const BOX_ID = 1;
+
+    const sb = (CLOUD_ENABLED && window.supabase)
+      ? window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY)
+      : null;
 
     let state = {
       count: 0,
@@ -322,14 +328,6 @@
       confirmPinBtn: document.getElementById("confirmPinBtn")
     };
 
-    function getSupabaseHeaders(extra = {}) {
-      return {
-        "Content-Type": "application/json",
-        "apikey": SUPABASE_ANON_KEY,
-        ...extra
-      };
-    }
-
     function loadLocal() {
       try {
         const raw = localStorage.getItem(STORAGE_KEY);
@@ -351,96 +349,54 @@
       state.updatedAt = new Date().toISOString();
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
 
-      if (CLOUD_ENABLED && SUPABASE_URL && SUPABASE_ANON_KEY) {
+      if (sb) {
         await pushToSupabase();
       } else {
-        els.syncStatus.textContent = "本機儲存已更新（未啟用雲端同步）";
+        els.syncStatus.textContent = "本機儲存已更新（未載入雲端 SDK）";
       }
       render();
     }
 
     async function pushToSupabase() {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 5000);
-
       try {
-        const numId = Number(BOX_ID);
-        const headers = getSupabaseHeaders({ "Prefer": "return=representation" });
-        const payload = {
-          data: state
-        };
+        const { error } = await sb
+          .from("pearl_boxes")
+          .upsert({ id: Number(BOX_ID), data: state }, { onConflict: "id" });
 
-        let res = await fetch(`${SUPABASE_URL}/rest/v1/pearl_boxes?id=eq.${numId}`, {
-          method: "PATCH",
-          headers,
-          body: JSON.stringify(payload),
-          signal: controller.signal
-        });
-
-        if (!res.ok) {
-          const errText = await res.text();
-          console.error("PATCH error:", res.status, errText);
-          throw new Error(`PATCH ${res.status}`);
+        if (error) {
+          console.error("Supabase upsert error:", error);
+          els.syncStatus.textContent = `雲端同步失敗（${error.code || ""} ${error.message}），已暫存本機`;
+          return;
         }
 
-        const updatedRows = await res.json();
-
-        if (!Array.isArray(updatedRows) || updatedRows.length === 0) {
-          res = await fetch(`${SUPABASE_URL}/rest/v1/pearl_boxes`, {
-            method: "POST",
-            headers,
-            body: JSON.stringify([{ id: numId, ...payload }]),
-            signal: controller.signal
-          });
-
-          if (!res.ok) {
-            const errText = await res.text();
-            console.error("POST error:", res.status, errText);
-            throw new Error(`POST ${res.status}`);
-          }
-        }
-
-        clearTimeout(timer);
         els.syncStatus.textContent = "雲端已同步 · " + new Date().toLocaleTimeString();
       } catch (err) {
-        clearTimeout(timer);
         console.error("Cloud sync failed:", err);
-        els.syncStatus.textContent = err.name === "AbortError"
-          ? "雲端同步逾時，已暫存本機"
-          : `雲端同步失敗（${err.message}），已暫存本機`;
+        els.syncStatus.textContent = `雲端同步失敗（${err.message}），已暫存本機`;
       }
     }
 
     async function pullFromSupabase() {
-      if (!CLOUD_ENABLED || !SUPABASE_URL || !SUPABASE_ANON_KEY) {
+      if (!sb) {
         els.syncStatus.textContent = "未啟用雲端同步（本機模式）";
         return;
       }
 
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 5000);
-
       try {
-        const numId = Number(BOX_ID);
-        const res = await fetch(
-          `${SUPABASE_URL}/rest/v1/pearl_boxes?id=eq.${numId}&select=id,data`,
-          {
-            headers: getSupabaseHeaders(),
-            signal: controller.signal
-          }
-        );
-        clearTimeout(timer);
+        const { data, error } = await sb
+          .from("pearl_boxes")
+          .select("id, data")
+          .eq("id", Number(BOX_ID))
+          .maybeSingle();
 
-        if (!res.ok) {
-          const errText = await res.text();
-          console.error("PULL error:", res.status, errText);
-          els.syncStatus.textContent = `雲端讀取失敗 (${res.status})，使用本機資料`;
+        if (error) {
+          console.error("Supabase select error:", error);
+          els.syncStatus.textContent = `雲端讀取失敗（${error.code || ""} ${error.message}），使用本機資料`;
           return;
         }
 
-        const rows = await res.json();
-        if (Array.isArray(rows) && rows.length > 0 && rows[0].data) {
-          const remote = rows[0].data;
+        if (data && data.data) {
+          const remote = data.data;
           if (!state.updatedAt || (remote.updatedAt && new Date(remote.updatedAt) > new Date(state.updatedAt))) {
             state = {
               count: Number.isFinite(remote.count) ? Math.max(0, Math.floor(remote.count)) : 0,
@@ -454,14 +410,11 @@
             els.syncStatus.textContent = "雲端連線正常 · " + new Date().toLocaleTimeString();
           }
         } else {
-          els.syncStatus.textContent = `雲端未搵到 id=${numId}，修改後會自動建立`;
+          els.syncStatus.textContent = `雲端未搵到 id=${BOX_ID}，修改後會自動建立`;
         }
       } catch (e) {
-        clearTimeout(timer);
         console.error("PULL exception:", e);
-        els.syncStatus.textContent = e.name === "AbortError"
-          ? "雲端連線逾時，使用本機資料"
-          : "無法連接雲端，使用本機資料";
+        els.syncStatus.textContent = `無法連接雲端（${e.message}），使用本機資料`;
       }
     }
 
