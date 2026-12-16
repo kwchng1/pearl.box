@@ -220,7 +220,6 @@
       <span id="modeBadge" class="mode-badge">肥豬模式</span>
     </div>
 
-    <!-- 珍珠顯示區（肥豬模式與爸爸模式共用） -->
     <div class="card pearl-display">
       <div class="pearl-sub">現有珍珠數量</div>
       <div id="pearlCount" class="pearl-count">0</div>
@@ -229,7 +228,6 @@
       <div id="syncStatus" class="status-text">準備同步雲端...</div>
     </div>
 
-    <!-- 模式切換 -->
     <div class="card">
       <div class="btn-row" style="margin-top: 0;">
         <button id="switchToPigBtn" class="btn-secondary">肥豬模式</button>
@@ -237,7 +235,6 @@
       </div>
     </div>
 
-    <!-- 爸爸模式操作區 -->
     <div id="dadPanel" class="card hidden">
       <div style="display:flex; justify-content:space-between; align-items:center;">
         <h2 class="section-title" style="margin:0;">爸爸控制台</h2>
@@ -263,14 +260,12 @@
       </div>
     </div>
 
-    <!-- 變動紀錄（爸爸模式可見） -->
     <div id="historyCard" class="card hidden">
       <h2 class="section-title">最近紀錄</h2>
       <ul id="logList" class="log-list"></ul>
     </div>
   </div>
 
-  <!-- 爸爸密碼彈窗 -->
   <div id="pinModal" class="modal-backdrop hidden">
     <div class="modal">
       <h3 style="margin-top:0;">輸入爸爸模式密碼</h3>
@@ -285,14 +280,13 @@
   </div>
 
   <script>
-    // ====== 可自訂設定 ======
-    const DAD_PIN = "1234"; // 請改為你自己的密碼
+    const DAD_PIN = "1234";
     const STORAGE_KEY = "fat_pig_pearl_box_v1";
 
     const CLOUD_ENABLED = true;
     const SUPABASE_URL = "https://hlzmveceflapafdjaddk.supabase.co";
     const SUPABASE_ANON_KEY = "sb_publishable_L5vgzbIFjfl05DD0JRYRJw_OW2N8wCq";
-    const BOX_ID = 1; // 對應 pearl_boxes 表中 int8 嘅 id
+    const BOX_ID = 1;
 
     let state = {
       count: 0,
@@ -327,6 +321,14 @@
       cancelPinBtn: document.getElementById("cancelPinBtn"),
       confirmPinBtn: document.getElementById("confirmPinBtn")
     };
+
+    function getSupabaseHeaders(extra = {}) {
+      return {
+        "Content-Type": "application/json",
+        "apikey": SUPABASE_ANON_KEY,
+        ...extra
+      };
+    }
 
     function loadLocal() {
       try {
@@ -363,16 +365,9 @@
 
       try {
         const numId = Number(BOX_ID);
-        const headers = {
-          "Content-Type": "application/json",
-          "apikey": SUPABASE_ANON_KEY,
-          "Authorization": `Bearer ${SUPABASE_ANON_KEY}`,
-          "Prefer": "return=representation"
-        };
-
+        const headers = getSupabaseHeaders({ "Prefer": "return=representation" });
         const payload = {
-          data: state,
-          updated_at: state.updatedAt
+          data: state
         };
 
         let res = await fetch(`${SUPABASE_URL}/rest/v1/pearl_boxes?id=eq.${numId}`, {
@@ -428,12 +423,9 @@
       try {
         const numId = Number(BOX_ID);
         const res = await fetch(
-          `${SUPABASE_URL}/rest/v1/pearl_boxes?id=eq.${numId}&select=data,updated_at`,
+          `${SUPABASE_URL}/rest/v1/pearl_boxes?id=eq.${numId}&select=id,data`,
           {
-            headers: {
-              "apikey": SUPABASE_ANON_KEY,
-              "Authorization": `Bearer ${SUPABASE_ANON_KEY}`
-            },
+            headers: getSupabaseHeaders(),
             signal: controller.signal
           }
         );
@@ -449,8 +441,12 @@
         const rows = await res.json();
         if (Array.isArray(rows) && rows.length > 0 && rows[0].data) {
           const remote = rows[0].data;
-          if (!state.updatedAt || new Date(remote.updatedAt) > new Date(state.updatedAt)) {
-            state = remote;
+          if (!state.updatedAt || (remote.updatedAt && new Date(remote.updatedAt) > new Date(state.updatedAt))) {
+            state = {
+              count: Number.isFinite(remote.count) ? Math.max(0, Math.floor(remote.count)) : 0,
+              logs: Array.isArray(remote.logs) ? remote.logs : [],
+              updatedAt: remote.updatedAt || new Date().toISOString()
+            };
             localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
             els.syncStatus.textContent = "已從雲端載入最新數量";
             render();
