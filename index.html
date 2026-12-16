@@ -282,7 +282,7 @@
   </div>
 
   <script>
-    const DAD_PIN = "2119";
+    const DAD_PIN = "1234";
     const STORAGE_KEY = "fat_pig_pearl_box_v1";
 
     const CLOUD_ENABLED = true;
@@ -397,18 +397,14 @@
 
         if (data && data.data) {
           const remote = data.data;
-          if (!state.updatedAt || (remote.updatedAt && new Date(remote.updatedAt) > new Date(state.updatedAt))) {
-            state = {
-              count: Number.isFinite(remote.count) ? Math.max(0, Math.floor(remote.count)) : 0,
-              logs: Array.isArray(remote.logs) ? remote.logs : [],
-              updatedAt: remote.updatedAt || new Date().toISOString()
-            };
-            localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-            els.syncStatus.textContent = "已從雲端載入最新數量";
-            render();
-          } else {
-            els.syncStatus.textContent = "雲端連線正常 · " + new Date().toLocaleTimeString();
-          }
+          state = {
+            count: Number.isFinite(remote.count) ? Math.max(0, Math.floor(remote.count)) : 0,
+            logs: Array.isArray(remote.logs) ? remote.logs : [],
+            updatedAt: remote.updatedAt || new Date().toISOString()
+          };
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+          els.syncStatus.textContent = `雲端已同步（${state.count} 粒）· ${new Date().toLocaleTimeString()}`;
+          render();
         } else {
           els.syncStatus.textContent = `雲端未搵到 id=${BOX_ID}，修改後會自動建立`;
         }
