@@ -10,7 +10,6 @@
       --card: #ffffff;
       --primary: #ff7aa2;
       --primary-dark: #e05a82;
-      --accent: #6ec6ca;
       --text: #3a2e39;
       --muted: #7d6b7a;
       --border: #f3dce4;
@@ -132,11 +131,6 @@
       flex: 1;
     }
 
-    .btn-danger {
-      background: #ffe5e5;
-      color: #b42318;
-    }
-
     .btn-ghost {
       background: transparent;
       color: var(--muted);
@@ -230,9 +224,9 @@
     <div class="card pearl-display">
       <div class="pearl-sub">現有珍珠數量</div>
       <div id="pearlCount" class="pearl-count">0</div>
-      <div id="pearlHint" class="pearl-sub">做好事儲珍珠，唔聽話會扣珍珠！</div>
+      <div class="pearl-sub">做好事儲珍珠，唔聽話會扣珍珠！</div>
       <div id="pearlsVisual" class="pearls-visual"></div>
-      <div id="syncStatus" class="status-text">本機儲存已啟用</div>
+      <div id="syncStatus" class="status-text">準備同步雲端...</div>
     </div>
 
     <!-- 模式切換 -->
@@ -292,14 +286,13 @@
 
   <script>
     // ====== 可自訂設定 ======
-    const DAD_PIN = "1234"; // 請改為你自己的密碼
+    const DAD_PIN = "2119"; // 請改為你自己的密碼
     const STORAGE_KEY = "fat_pig_pearl_box_v1";
 
-    // 若要跨裝置雲端同步，可填入 Supabase 資訊並將 CLOUD_ENABLED 改為 true
-    const CLOUD_ENABLED = false;
-    const SUPABASE_URL = "";
-    const SUPABASE_ANON_KEY = "";
-    const BOX_ID = "poni-pearl-box-01"; // 多部裝置用同一個 BOX_ID 同步
+    const CLOUD_ENABLED = true;
+    const SUPABASE_URL = "https://hlzmveceflapafdjaddk.supabase.co";
+    const SUPABASE_ANON_KEY = "sb_publishable_L5vgzbIFjfl05DD0JRYRJw_OW2N8wCq";
+    const BOX_ID = 1; // 對應 pearl_boxes 表中 int8 嘅 id
 
     let state = {
       count: 0,
@@ -351,7 +344,7 @@
       }
     }
 
-    async function saveState(note = "") {
+    async function saveState() {
       state.count = Math.max(0, Math.floor(state.count));
       state.updatedAt = new Date().toISOString();
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
@@ -364,10 +357,10 @@
       render();
     }
 
-    // 預留 Supabase REST 同步範例（需在 Supabase 建立資料表 pearl_boxes，欄位：id text primary key, data jsonb, updated_at timestamptz）
     async function pushToSupabase() {
       try {
-        const res = await fetch(`${SUPABASE_URL}/rest/v1/pearl_boxes`, {
+        const numId = Number(BOX_ID);
+        const res = await fetch(`${SUPABASE_URL}/rest/v1/pearl_boxes?on_conflict=id`, {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
@@ -376,7 +369,7 @@
             "Prefer": "resolution=merge-duplicates"
           },
           body: JSON.stringify([{
-            id: BOX_ID,
+            id: numId,
             data: state,
             updated_at: state.updatedAt
           }])
@@ -391,7 +384,8 @@
     async function pullFromSupabase() {
       if (!CLOUD_ENABLED || !SUPABASE_URL || !SUPABASE_ANON_KEY) return;
       try {
-        const res = await fetch(`${SUPABASE_URL}/rest/v1/pearl_boxes?id=eq.${encodeURIComponent(BOX_ID)}&select=data,updated_at`, {
+        const numId = Number(BOX_ID);
+        const res = await fetch(`${SUPABASE_URL}/rest/v1/pearl_boxes?id=eq.${numId}&select=data,updated_at`, {
           headers: {
             "apikey": SUPABASE_ANON_KEY,
             "Authorization": `Bearer ${SUPABASE_ANON_KEY}`
@@ -406,10 +400,14 @@
             localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
             els.syncStatus.textContent = "已從雲端載入最新數量";
             render();
+          } else {
+            els.syncStatus.textContent = "雲端連線正常 · " + new Date().toLocaleTimeString();
           }
+        } else {
+          els.syncStatus.textContent = "雲端未搵到 id=" + numId + "，修改後會自動建立";
         }
       } catch (e) {
-        console.error(e);
+        els.syncStatus.textContent = "無法連接雲端，使用本機資料";
       }
     }
 
@@ -429,7 +427,6 @@
     function render() {
       els.pearlCount.textContent = state.count;
 
-      // 視覺化珍珠（最多畫 60 粒避免畫面過長，超過顯示提示）
       els.pearlsVisual.innerHTML = "";
       const visualLimit = Math.min(state.count, 60);
       for (let i = 0; i < visualLimit; i++) {
@@ -469,7 +466,6 @@
       });
     }
 
-    // 模式切換與密碼驗證
     els.switchToPigBtn.addEventListener("click", () => {
       isDadUnlocked = false;
       els.customAdjustBox.classList.add("hidden");
@@ -507,20 +503,17 @@
       render();
     });
 
-    // +1 珍珠
     els.plusOneBtn.addEventListener("click", async () => {
       state.count += 1;
       addLog("+1", state.count);
       await saveState();
     });
 
-    // 展開/收起加減及輸入面板
     els.toggleCustomBtn.addEventListener("click", () => {
       els.customAdjustBox.classList.toggle("hidden");
       els.exactCountInput.value = state.count;
     });
 
-    // 設定指定總數
     els.setExactBtn.addEventListener("click", async () => {
       const val = parseInt(els.exactCountInput.value, 10);
       if (Number.isNaN(val) || val < 0) return;
@@ -530,7 +523,6 @@
       await saveState();
     });
 
-    // 套用加減（可正可負）
     els.applyDeltaBtn.addEventListener("click", async () => {
       const delta = parseInt(els.deltaInput.value, 10);
       if (Number.isNaN(delta) || delta === 0) return;
@@ -541,7 +533,6 @@
       await saveState();
     });
 
-    // 初始化
     loadLocal();
     render();
     pullFromSupabase();
